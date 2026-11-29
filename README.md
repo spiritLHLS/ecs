@@ -89,7 +89,7 @@ https://github.com/spiritLHLS/one-click-installation-script
 
 - 交互启动时可选 Go 版或 Shell 版。直接回车使用最新版 GoECS，输入 `2` 清屏进入原 Shell 主菜单
 - Go 版自动识别系统和架构，显示下载、校验和安装进度。已是最新版时直接运行，安装后可用 `goecs` 再次打开测试菜单
-- 通过 Shell 启动 Go 版时保存正式报告 `goecs.txt` 和实时记录 `goecs-live.txt`。两份均从正式测试标题开始，分享时由 GoECS 上传正式报告
+- 通过 Shell 启动 Go 版时，实时结果仍保存到 `test_result.txt`，从正式测试标题开始并去除 ANSI 颜色码。GoECS 默认将正式报告写入 `goecs.txt`，启用分享时由 GoECS 上传正式报告
 
 历史更新日志：[跳转](https://github.com/spiritLHLS/ecs/blob/main/CHANGELOG.md)
 

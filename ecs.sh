@@ -349,7 +349,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive, archive.open("goecs") as source:
 )
 
 capture_goecs_output() {
-    local transcript=./goecs-live.txt
+    local transcript=./test_result.txt
     local -a filter=(awk)
     # mawk 默认按块读取管道，即使主动刷新输出也会延迟短行。
     if command -v mawk >/dev/null 2>&1; then
@@ -421,7 +421,7 @@ run_goecs_with_transcript() (
                 ;;
         esac
     fi
-    goecs_message "正式报告：$PWD/goecs.txt，实时记录：$PWD/goecs-live.txt" "Go report: $PWD/goecs.txt, live transcript: $PWD/goecs-live.txt"
+    goecs_message "正式报告：$PWD/goecs.txt，实时记录：$PWD/test_result.txt" "Go report: $PWD/goecs.txt, live transcript: $PWD/test_result.txt"
     if [ "${#recorder[@]}" -gt 0 ]; then
         SHELL="$BASH" "${recorder[@]}" 3>&-
         status=$?
@@ -431,7 +431,7 @@ run_goecs_with_transcript() (
     fi
     exec 3>&-
     if ! wait "$reader"; then
-        goecs_message "未能写入实时记录 goecs-live.txt。" "Could not write the live transcript goecs-live.txt."
+        goecs_message "未能写入实时记录 test_result.txt。" "Could not write the live transcript test_result.txt."
     fi
     return "$status"
 )
