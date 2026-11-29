@@ -4,7 +4,7 @@
 
 cd /root >/dev/null 2>&1
 myvar=$(pwd)
-ver="2026.11.13"
+ver="2026.11.29"
 ORIGINAL_ARGS=("$@")
 
 # =============== 默认输入设置 ===============
@@ -151,6 +151,376 @@ while [ "$#" -gt 0 ]; do
         ;;
     esac
 done
+
+fetch_remote_script() {
+    local url="$1"
+    local output="$2"
+    shift 2
+    curl -fsSL --proto '=https' --proto-redir '=https' "$@" "$url" -o "$output"
+}
+
+goecs_message() {
+    if [ "$en_status" = true ]; then
+        _green "$2" >&2
+    else
+        _green "$1" >&2
+    fi
+}
+
+goecs_archive_name() {
+    local os arch
+    case "$1" in
+        Linux) os=linux ;;
+        FreeBSD) os=freebsd ;;
+        Darwin) os=darwin ;;
+        *) return 1 ;;
+    esac
+    case "$2" in
+        x86_64|amd64) arch=amd64 ;;
+        i[3-6]86|x86) arch=386 ;;
+        aarch64|arm64|armv8) arch=arm64 ;;
+        arm|armv[5-8]*) arch=arm ;;
+        mipsel) arch=mipsle ;;
+        mips64el) arch=mips64le ;;
+        powerpc64) arch=ppc64 ;;
+        powerpc64le) arch=ppc64le ;;
+        mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x) arch="$2" ;;
+        *) return 1 ;;
+    esac
+    case "$os/$arch" in
+        linux/*|freebsd/386|freebsd/amd64|freebsd/arm|freebsd/arm64|darwin/amd64|darwin/arm64)
+            printf 'goecs_%s_%s.zip\n' "$os" "$arch" ;;
+        *) return 1 ;;
+    esac
+}
+
+download_goecs_file() {
+    local url="$1" output="$2" timeout="$3"
+    local -a wget_args=(-q -T "$timeout" -O "$output")
+    if command -v curl >/dev/null 2>&1; then
+        if [ "${4:-}" = progress ] && [ -t 2 ]; then
+            fetch_remote_script "$url" "$output" --connect-timeout 8 --max-time "$timeout" --no-silent --progress-bar
+        else
+            fetch_remote_script "$url" "$output" --connect-timeout 8 --max-time "$timeout" 2>/dev/null
+        fi
+    elif command -v wget >/dev/null 2>&1; then
+        if wget --version 2>/dev/null | grep -q '^GNU Wget'; then
+            # 限制 GNU wget 的重定向，GitHub 附件可由 HTTPS 镜像直接取得。
+            wget_args+=(--max-redirect=0 -t 1)
+            if [ "${4:-}" = progress ] && [ -t 2 ]; then
+                wget_args+=(--show-progress)
+            fi
+        fi
+        wget "${wget_args[@]}" "$url"
+    else
+        return 1
+    fi
+}
+
+prepare_goecs() (
+    local system machine archive workdir latest="" current installed="" installed_version=""
+    local user_bin="${HOME:+$HOME/.local/bin}" preferred_dir="" replacement=""
+    local url binary bindir expected="" actual base elf_class endianness
+    local version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+    local -a sources
+
+    system=$(uname -s)
+    machine=$(uname -m)
+    if [ "$system" = Linux ] && [[ "$machine" =~ ^mips(64)?$ ]] && [ -r "/proc/$$/exe" ]; then
+        # MIPS 的 uname 可能省略字节序，从当前 Shell 的 ELF 头识别。
+        read -r elf_class endianness < <(od -An -tu1 -j4 -N2 "/proc/$$/exe" 2>/dev/null)
+        case "$elf_class:$endianness" in
+            1:1) machine=mipsle ;;
+            1:2) machine=mips ;;
+            2:1) machine=mips64le ;;
+            2:2) machine=mips64 ;;
+        esac
+    fi
+    if ! archive=$(goecs_archive_name "$system" "$machine"); then
+        goecs_message "GoECS 没有适用的构建（$system / $machine）。" "No GoECS build is available for $system / $machine."
+        return 1
+    fi
+    goecs_message "正在检查 GoECS 最新版本（$system / $machine）……" "Checking the latest GoECS release ($system / $machine)..."
+
+    workdir=$(mktemp -d "${TMPDIR:-/tmp}/ecs-go.XXXXXX") || return 1
+    trap 'rm -rf -- "$workdir"; [ -z "$replacement" ] || rm -f -- "$replacement"' EXIT
+    for url in \
+        "https://api.github.com/repos/oneclickvirt/ecs/releases/latest" \
+        "https://githubapi.spiritlhl.workers.dev/repos/oneclickvirt/ecs/releases/latest" \
+        "https://githubapi.spiritlhl.top/repos/oneclickvirt/ecs/releases/latest"; do
+        download_goecs_file "$url" "$workdir/release.json" 12 || continue
+        latest=$(sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"(v[0-9]+\.[0-9]+\.[0-9]+)".*/\1/p' "$workdir/release.json" | head -n 1)
+        [ -z "$latest" ] || break
+    done
+
+    for binary in "${user_bin:+$user_bin/goecs}" "$(type -P goecs)" /usr/local/bin/goecs /usr/bin/goecs; do
+        [ -x "$binary" ] && [ -f "$binary" ] || continue
+        current=$("$binary" -v 2>/dev/null) || continue
+        [[ "$current" =~ $version_pattern ]] || continue
+        if [ -n "$latest" ] && [ "$(printf '%s\n' "$latest" "$current" | sort -V | tail -n 1)" = "$current" ]; then
+            goecs_message "使用已安装的 GoECS $current（最新发布版 $latest）。" "Using installed GoECS $current (latest release $latest)."
+            printf '%s\n' "$binary"
+            return 0
+        fi
+        if [ -z "$installed" ]; then
+            installed="$binary"
+            installed_version="$current"
+        fi
+    done
+    if [ -z "$latest" ]; then
+        goecs_message "未能获取 GoECS 最新版本。" "Could not check the latest GoECS release."
+        [ -n "$installed" ] || return 1
+        goecs_message "继续使用已安装的 GoECS $installed_version。" "Using installed GoECS $installed_version."
+        printf '%s\n' "$installed"
+        return 0
+    fi
+
+    base="https://github.com/oneclickvirt/ecs/releases/download/$latest"
+    sources=("$base" "https://cdn.spiritlhl.net/$base")
+    if [ "${CN:-}" = true ]; then
+        sources=("https://cdn.spiritlhl.net/$base" "$base")
+    fi
+    for url in "${sources[@]}"; do
+        download_goecs_file "$url/checksums.txt" "$workdir/checksums.txt" 20 || continue
+        expected=$(awk -v name="$archive" '$2 == name {print $1; exit}' "$workdir/checksums.txt")
+        [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]] && break
+    done
+    if ! [[ "$expected" =~ ^[0-9a-fA-F]{64}$ ]]; then
+        goecs_message "未能获取 $archive 的发布校验值。" "Could not get the release checksum for $archive."
+        return 1
+    fi
+    for url in "${sources[@]}"; do
+        goecs_message "正在下载 GoECS $latest：$archive（${url#https://}）" "Downloading GoECS $latest: $archive (${url#https://})"
+        download_goecs_file "$url/$archive" "$workdir/goecs.zip" 300 progress || continue
+        goecs_message "正在校验下载文件（SHA-256）……" "Verifying the download (SHA-256)..."
+        if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum "$workdir/goecs.zip")
+        elif command -v shasum >/dev/null 2>&1; then
+            actual=$(shasum -a 256 "$workdir/goecs.zip")
+        elif command -v sha256 >/dev/null 2>&1; then
+            actual=$(sha256 -q "$workdir/goecs.zip")
+        else
+            goecs_message "需要 SHA-256 校验工具安装 GoECS。" "A SHA-256 checksum tool is required to install GoECS."
+            return 1
+        fi
+        [ "${actual%% *}" = "$expected" ] && break
+        goecs_message "下载文件校验失败，尝试其他下载源。" "Download checksum mismatch. Trying another source."
+    done
+    [ "${actual%% *}" = "$expected" ] || return 1
+
+    goecs_message "正在解压并安装 GoECS $latest……" "Extracting and installing GoECS $latest..."
+    if command -v unzip >/dev/null 2>&1; then
+        unzip -p "$workdir/goecs.zip" goecs >"$workdir/goecs" || return 1
+    elif command -v bsdtar >/dev/null 2>&1; then
+        bsdtar -xOf "$workdir/goecs.zip" goecs >"$workdir/goecs" || return 1
+    elif command -v python3 >/dev/null 2>&1; then
+        python3 -c 'import shutil, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive, archive.open("goecs") as source:
+    shutil.copyfileobj(source, sys.stdout.buffer)' "$workdir/goecs.zip" >"$workdir/goecs" || return 1
+    else
+        goecs_message "需要 unzip、bsdtar 或 Python 3 解压 GoECS。" "GoECS needs unzip, bsdtar, or Python 3 to extract its archive."
+        return 1
+    fi
+
+    case "$installed" in
+        /usr/local/bin/goecs|/usr/bin/goecs|"${user_bin:+$user_bin/goecs}") preferred_dir="${installed%/*}" ;;
+    esac
+    for bindir in "$preferred_dir" /usr/local/bin /usr/bin "$user_bin"; do
+        [ -n "$bindir" ] || continue
+        if [ "$bindir" = "$user_bin" ]; then
+            mkdir -p -- "$bindir" || continue
+        fi
+        binary="$bindir/goecs"
+        [ -w "$bindir" ] && [ ! -d "$binary" ] && [ ! -L "$binary" ] || continue
+        replacement=$(mktemp "$bindir/.goecs.XXXXXX") || continue
+        if install -m 755 -- "$workdir/goecs" "$replacement" &&
+            [ "$("$replacement" -v 2>/dev/null)" = "$latest" ] &&
+            mv -f -- "$replacement" "$binary"; then
+            if [ "$system" = Linux ] && [ "$EUID" -eq 0 ] && [ "$bindir" != "$user_bin" ]; then
+                setcap cap_net_raw=+ep "$binary" 2>/dev/null || true
+            fi
+            goecs_message "GoECS $latest 已安装到 $binary。" "Installed GoECS $latest at $binary."
+            printf '%s\n' "$binary"
+            return 0
+        fi
+        rm -f -- "$replacement"
+    done
+    return 1
+)
+
+capture_goecs_output() {
+    local transcript=./goecs-live.txt
+    local -a filter=(awk)
+    # mawk 默认按块读取管道，即使主动刷新输出也会延迟短行。
+    if command -v mawk >/dev/null 2>&1; then
+        filter=(mawk -W interactive)
+    fi
+    umask 077
+    if [ ! -L "$transcript" ] && { [ ! -e "$transcript" ] || [ -f "$transcript" ]; }; then
+        # shellcheck disable=SC2016
+        if LC_ALL=C "${filter[@]}" -v path="$transcript" '
+            BEGIN {
+                esc = sprintf("%c", 27)
+                csi = esc "\\[[0-?]*[ -/]*[@-~]"
+                osc = esc "\\][^" esc "\007]*(\007|" esc "\\\\)"
+            }
+            {
+                gsub(osc, "")
+                gsub(csi, "")
+                sub(/\r$/, "")
+                count = split($0, parts, "\r")
+                for (i = 1; i <= count; i++) {
+                    line = parts[i]
+                    # Ctrl+C can be echoed at the start of the next result line.
+                    if (line ~ /^(\^C)+[[:blank:]]*$/)
+                        continue
+                    sub(/^(\^C)+/, "", line)
+                    if (!report && line ~ /^[[:blank:]]*-+ *(VPS融合怪测试|VPS Fusion Monster Test) *-+[[:blank:]]*$/)
+                        report = 1
+                    if (report && line !~ /^Script done on /) {
+                        print line > path
+                        fflush(path)
+                    }
+                }
+            }
+        '; then
+            return 0
+        fi
+    fi
+    cat >/dev/null
+    return 1
+}
+
+run_goecs_with_transcript() (
+    local spool fifo reader status quoted
+    local -a recorder=()
+    spool=$(mktemp -d "${TMPDIR:-/tmp}/ecs-go-output.XXXXXX") || spool=""
+    if [ -n "$spool" ]; then
+        trap 'rm -rf -- "$spool"' EXIT
+        fifo="$spool/output"
+    fi
+    # 先在父进程中打开读取端，录制器启动失败时，读取端也能收到 EOF。
+    # shellcheck disable=SC2094
+    if [ -z "$spool" ] || ! mkfifo "$fifo" || ! exec 3<>"$fifo" 4<"$fifo"; then
+        goecs_message "未能启动实时记录。" "Could not start the live transcript."
+        "$@"
+        return
+    fi
+    capture_goecs_output <&4 3>&- 4<&- &
+    reader=$!
+    exec 4<&-
+
+    if [ -t 0 ] && [ -t 1 ] && command -v script >/dev/null 2>&1; then
+        case "$(uname -s)" in
+            Darwin|FreeBSD) recorder=(script -q -t 0 "$fifo" "$@") ;;
+            *)
+                if script --version 2>/dev/null | grep -q 'util-linux'; then
+                    printf -v quoted '%q ' "$@"
+                    recorder=(script -qefc "exec $quoted" "$fifo")
+                fi
+                ;;
+        esac
+    fi
+    goecs_message "正式报告：$PWD/goecs.txt，实时记录：$PWD/goecs-live.txt" "Go report: $PWD/goecs.txt, live transcript: $PWD/goecs-live.txt"
+    if [ "${#recorder[@]}" -gt 0 ]; then
+        SHELL="$BASH" "${recorder[@]}" 3>&-
+        status=$?
+    else
+        "$@" 3>&- 2>&1 | tee -i "$fifo" 3>&-
+        status=${PIPESTATUS[0]}
+    fi
+    exec 3>&-
+    if ! wait "$reader"; then
+        goecs_message "未能写入实时记录 goecs-live.txt。" "Could not write the live transcript goecs-live.txt."
+    fi
+    return "$status"
+)
+
+select_ecs_version() {
+    local choice language use_go use_shell prompt invalid failed goecs_path next_command
+    local -a goecs_args
+
+    if [ "$en_status" = true ]; then
+        language=en
+        _yellow "Use the latest Go version of Fusion Monster?"
+        echo "Go repository https://github.com/oneclickvirt/ecs"
+        printf '%s\n' \
+            "  - Supports more systems and architectures. Non-root users can test." \
+            "  - Runs as a single program without installing test dependencies or" \
+            "    updating the package manager by default." \
+            "  - Runs offline tests and needs no third-party shell test scripts," \
+            "    keeping changes to the machine to a minimum." \
+            "  - More tests, custom test suites, and the option to build from source." \
+            "  - Reading Mode 2 in shared reports shows assessments and comparisons" \
+            "    for the same city, ASN, or similar hardware." \
+            "After installing, run goecs to open the test menu again."
+        use_go="Yes (recommended, default)"
+        use_shell="No (continue with the Shell version)"
+        prompt="Please enter the option number [1]: "
+        invalid="Input error, please re-enter"
+        failed="Could not install GoECS. Enter 1 to retry or 2 to continue with the Shell version."
+    else
+        language=zh
+        _yellow "是否使用最新版 Go 融合怪？"
+        echo "Go 版仓库 https://github.com/oneclickvirt/ecs"
+        printf '%s\n' \
+            "  - 支持更多系统和架构，非 root 用户也能运行测试。" \
+            "  - 单个程序即可运行，默认无需另装测试依赖或更新包管理器。" \
+            "  - 支持离线测试，无需第三方 Shell 测试脚本，尽量减少本机配置改动。" \
+            "  - 测试项目更全，可自定义测试组合，也可自行编译。" \
+            "  - 分享链接的阅读模式二可查看同城、同 ASN、同类配置的解读与对比。" \
+            "安装后可直接运行 goecs 打开测试菜单。"
+        use_go="是（推荐，默认）"
+        use_shell="否（继续使用 Shell 版）"
+        prompt="请输入选项 [1]："
+        invalid="输入错误，请重新输入"
+        failed="Go 融合怪安装失败，输入 1 重试，或输入 2 继续使用 Shell 版。"
+    fi
+    echo "-------------------------------------------------------------------------"
+    echo -e "${GREEN}1.${PLAIN} $use_go"
+    echo -e "${GREEN}2.${PLAIN} $use_shell"
+    goecs_args=("-l=$language")
+    [ "$build_text_status" = true ] || goecs_args+=("-upload=false")
+    [ "$enable_speedtest" = true ] || goecs_args+=("-speed=false")
+
+    while read -rp "$prompt" choice; do
+        case "$choice" in
+        1|"")
+            if goecs_path=$(prepare_goecs); then
+                if ! [[ "$(type -P goecs)" -ef "$goecs_path" ]]; then
+                    printf -v next_command '%q -l=%s' "$goecs_path" "$language"
+                    goecs_message "下次可运行 $next_command 打开测试菜单。" "To reopen the test menu, run $next_command"
+                fi
+                run_goecs_with_transcript "$goecs_path" "${goecs_args[@]}"
+                exit "$?"
+            fi
+            _red "$failed"
+            ;;
+        2)
+            return
+            ;;
+        *)
+            echo "$invalid"
+            ;;
+        esac
+    done
+    exit 0
+}
+
+if [ "$menu_mode" = true ]; then
+    # 避免从标准输入执行脚本时，把脚本正文的空行当作菜单选择。
+    if [ ! -t 0 ] &&
+        { [ -z "${BASH_SOURCE[0]:-}${BASH_EXECUTION_STRING:-}" ] || [[ "${BASH_SOURCE[0]:-}" -ef /dev/stdin ]]; }; then
+        if [ "$en_status" = true ]; then
+            _red "Save the script to a file before running it in interactive mode."
+        else
+            _red "请先保存脚本文件，再执行交互模式。"
+        fi
+        exit 1
+    fi
+    select_ecs_version
+fi
+
 if [ -n "$target_ipv4" ]; then
     if [ "$en_status" = true ]; then
         test_area_local=("Yor local public IPV4 address")
@@ -247,7 +617,10 @@ if [ -f /etc/opencloudos-release ]; then
 else
     SYS="${CMD[0]}"
 fi
-[[ -n $SYS ]] || exit 1
+if [ -z "$SYS" ] && [ "$menu_mode" = false ]; then
+    rm -rf -- "$TEMP_DIR"
+    exit 1
+fi
 for ((int = 0; int < ${#REGEX[@]}; int++)); do
     if [[ $(echo "$SYS" | tr '[:upper:]' '[:lower:]') =~ ${REGEX[int]} ]]; then
         SYSTEM="${RELEASE[int]}"
@@ -257,7 +630,9 @@ done
 
 # =================== 其他脚本相关设置 ===================
 export DEBIAN_FRONTEND=noninteractive
-rm -f -- test_result.txt >/dev/null 2>&1
+if [ -n "$SYS" ]; then
+    rm -f -- test_result.txt >/dev/null 2>&1
+fi
 if [ ! -d "/tmp" ]; then
     mkdir /tmp
 fi
@@ -303,6 +678,10 @@ global_startup_init_action() {
 }
 
 global_exit_action() {
+    if [ -z "$SYS" ]; then
+        cleanup_temp_dir
+        return
+    fi
     reset_default_sysctl >/dev/null 2>&1
     echo -en "$SHOW_CURSOR"
     if [ "$build_text_status" = true ]; then
@@ -4589,12 +4968,6 @@ rm_script() {
     cleanup_temp_dir
 }
 
-fetch_remote_script() {
-    local url="$1"
-    local output="$2"
-    curl -fsSL --proto '=https' --proto-redir '=https' "$url" -o "$output"
-}
-
 run_remote_bash_path() {
     local url="$1"
     shift
@@ -5413,7 +5786,9 @@ my_original_script() {
 }
 
 head_script() {
-    clear
+    if [ -t 1 ]; then
+        clear 2>/dev/null || printf '\033[H\033[2J'
+    fi
     if [ "$en_status" = true ]; then
         echo "#############################################################"
         echo -e "#          ${YELLOW}VPS Fusion Monster Server Test Script${PLAIN}            #"
@@ -5448,6 +5823,15 @@ head_script() {
 }
 
 start_script_options() {
+    if [ -z "$SYS" ] && [[ "$StartInput" =~ ^[1-6]$ ]]; then
+        if [ "$en_status" = true ]; then
+            _yellow "Shell tests require a supported operating system. Use GoECS on this system."
+        else
+            _yellow "Shell 版测试需要受支持的系统，当前系统请使用 GoECS 测试。"
+        fi
+        break_status=false
+        return
+    fi
     case $StartInput in
     1)
         all_script "S" | tee -i test_result.txt
@@ -5522,9 +5906,9 @@ start_script() {
         echo ""
         while true; do
             if [ "$en_status" = true ]; then
-                read -rp "Please enter the option number:" StartInput
+                read -rp "Please enter the option number:" StartInput || return 0
             else
-                read -rp "请输入选项:" StartInput
+                read -rp "请输入选项:" StartInput || return 0
             fi
             start_script_options
             if [ "$break_status" = true ] || [ "$menu_mode" = false ]; then
@@ -5538,8 +5922,13 @@ start_script() {
 }
 
 # =============== 正式执行 部分 ===============
-get_system_bit
-statistics_of_run_times
+if [ -n "$SYS" ]; then
+    get_system_bit
+    statistics_of_run_times
+else
+    TODAY="N/A"
+    TOTAL="N/A"
+fi
 start_script
 global_exit_action
 rm_script
