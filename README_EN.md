@@ -32,8 +32,6 @@
 
 > [Want to be a sponsor?](https://github.com/spiritLHLS/ecs/issues)
 
-<i style="color: gray; font-size: small;">※ The sponsor only sponsors this repository project and is not related to the Go version project outside this repository.</i>
-
 <details open>
 <summary>Click to fold</summary>
 
@@ -41,6 +39,10 @@
 <tr>
 <td width="180"><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><img src="https://www.ipwo.net/static/cn/images/index/black_banner_icon.webp" alt="IPWO" width="150"></a></td>
 <td><b>IPWO Residential Proxy</b> — Reliable residential proxy network for simulating real user access environments, IP geolocation verification, and regional access testing. Supports http/https/socks5 multi-protocol.<br><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><u>Test Access Entry</u></a> ｜ Discount Code: <b>LHLS</b></td>
+</tr>
+<tr>
+<td width="180"><a href="https://www.rapidproxy.io/?ref=spiritLHLS" target="_blank"><img src="./back/rapidproxy.png" alt="RapidProxy" width="150"></a></td>
+<td><b>RapidProxy</b> provides 90M+ residential IPs across 195+ countries and regions for global network testing and geo-targeted access. It supports HTTP(S) and SOCKS5, and bandwidth never expires.<br>🎁 Use code <b>RAPID10</b> for 10% off — <a href="https://www.rapidproxy.io/?ref=spiritLHLS" target="_blank"><u>Try RapidProxy now</u></a></td>
 </tr>
 </table>
 

@@ -34,8 +34,6 @@
 
 > [想成为赞助商？](https://github.com/spiritLHLS/ecs/issues)
 
-<i style="color: gray; font-size: small;">※ 赞助商仅赞助本仓库项目，与本项目之外的 Go 版本项目无关。</i>
-
 <details open>
 <summary>点击折叠</summary>
 
@@ -43,6 +41,10 @@
 <tr>
 <td width="180"><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><img src="https://www.ipwo.net/static/cn/images/index/black_banner_icon.webp" alt="IPWO" width="150"></a></td>
 <td><b>IPWO 住宅代理IP</b> — 真实可靠的住宅代理网络，帮助开发者模拟真实用户访问环境，进行 IP 地理位置验证、区域访问测试。支持 http/https/socks5 多协议。<br><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><u>测试访问入口</u></a> ｜ 优惠码：<b>LHLS</b></td>
+</tr>
+<tr>
+<td width="180"><a href="https://www.rapidproxy.io/?ref=spiritLHLS" target="_blank"><img src="./back/rapidproxy.png" alt="RapidProxy" width="150"></a></td>
+<td><b>RapidProxy</b> 提供覆盖全球 195+ 个国家和地区的 9000 万+ 住宅 IP，适用于全球网络测试和地理位置定向访问。支持 HTTP(S)/SOCKS5 协议，流量永不过期。<br>🎁 使用优惠码 <b>RAPID10</b>，享受 9 折优惠 — <a href="https://www.rapidproxy.io/?ref=spiritLHLS" target="_blank"><u>立即体验 RapidProxy</u></a></td>
 </tr>
 </table>
 
