@@ -36,18 +36,6 @@
 
 <i style="color: gray; font-size: small;">※ スポンサーは本リポジトリプロジェクトのみをスポンサーしており、本プロジェクト外の Go バージョンプロジェクトとは関係ありません。</i>
 
-<details open>
-<summary>クリックで折りたたむ</summary>
-
-<table>
-<tr>
-<td width="180"><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><img src="https://www.ipwo.net/static/cn/images/index/black_banner_icon.webp" alt="IPWO" width="150"></a></td>
-<td><b>IPWO 住宅プロキシ</b> — 実際のユーザーアクセス環境をシミュレートし、IP地理位置情報の検証や地域アクセステストを支援する信頼性の高い住宅プロキシネットワーク。http/https/socks5マルチプロトコル対応。<br><a href="https://www.ipwo.net/?ref=githubspiritLHLS" target="_blank"><u>テストアクセス入口</u></a> ｜ 割引コード：<b>LHLS</b></td>
-</tr>
-</table>
-
-</details>
-
 # メニュー
 - [スポンサー](#スポンサー)
 - [前書き](#前書き)
